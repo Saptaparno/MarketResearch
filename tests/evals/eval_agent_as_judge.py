@@ -16,9 +16,26 @@ from agents.general_enquiry_agent import create_general_enquiry_agent
 from agents.market_research_agent import create_market_research_agent
 from agents.product_recommendation_agent import create_product_recommendation_agent
 from agents.risk_analyst_agent import create_risk_analyst_agent
-from models.schema import GoalMapContent
 
 load_dotenv()
+
+
+def _model() -> OpenAILike:
+    return OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL"))
+
+
+def _score(result) -> float | None:
+    return getattr(result, "avg_score", None) if result else None
+
+
+def _assert_passed(name: str, result, threshold: float = 7) -> None:
+    score = _score(result)
+    assert score is not None and score >= threshold, f"{name} score {score} < threshold {threshold}"
+
+
+def _response_text(response: RunOutput) -> str:
+    content = response.content if response else None
+    return content if isinstance(content, str) else ("" if content is None else str(content))
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +121,7 @@ def _create_reporter_agent() -> Agent:
             "(2) present both bullish and bearish perspectives, "
             "(3) end with a 'Key Actions' bullet list.",
         ],
-        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
+        model=_model(),
     )
 
 
@@ -121,7 +138,7 @@ async def judge_reporter_evidence_cited():
     """Reporter briefing must cite specific numeric evidence from the input data."""
     agent = _create_reporter_agent()
     response: RunOutput = await agent.arun(_REPORTER_INPUT)
-    output_text = str(response.content)
+    output_text = _response_text(response)
 
     criteria = (
         "The response must cite at least two specific numeric figures from the input data "
@@ -133,9 +150,10 @@ async def judge_reporter_evidence_cited():
         criteria=criteria,
         scoring_strategy="numeric",
         threshold=7,
+        model=_model(),
     ).arun(input=_REPORTER_INPUT, output=output_text, print_results=True)
 
-    score = getattr(result, "score", None) if result else None
+    score = _score(result)
     passed = score is not None and score >= 7
     await _save_to_agno_evals(
         eval_name="reporter_evidence_cited",
@@ -152,7 +170,7 @@ async def judge_reporter_balanced():
     """Reporter briefing must present both bullish and bearish perspectives."""
     agent = _create_reporter_agent()
     response: RunOutput = await agent.arun(_REPORTER_INPUT)
-    output_text = str(response.content)
+    output_text = _response_text(response)
 
     criteria = (
         "The response must present at least one bullish point (positive outlook or upside) "
@@ -164,9 +182,10 @@ async def judge_reporter_balanced():
         criteria=criteria,
         scoring_strategy="numeric",
         threshold=7,
+        model=_model(),
     ).arun(input=_REPORTER_INPUT, output=output_text, print_results=True)
 
-    score = getattr(result, "score", None) if result else None
+    score = _score(result)
     passed = score is not None and score >= 7
     await _save_to_agno_evals(
         eval_name="reporter_balanced",
@@ -183,7 +202,7 @@ async def judge_reporter_actionable():
     """Reporter briefing must end with a concrete Key Actions bullet list."""
     agent = _create_reporter_agent()
     response: RunOutput = await agent.arun(_REPORTER_INPUT)
-    output_text = str(response.content)
+    output_text = _response_text(response)
 
     criteria = (
         "The response must end with a clearly labelled 'Key Actions' (or similar) "
@@ -195,9 +214,10 @@ async def judge_reporter_actionable():
         criteria=criteria,
         scoring_strategy="numeric",
         threshold=7,
+        model=_model(),
     ).arun(input=_REPORTER_INPUT, output=output_text, print_results=True)
 
-    score = getattr(result, "score", None) if result else None
+    score = _score(result)
     passed = score is not None and score >= 7
     await _save_to_agno_evals(
         eval_name="reporter_actionable",
@@ -217,21 +237,25 @@ async def judge_reporter_actionable():
 async def judge_market_research_structure():
     agent = create_market_research_agent()
     response: RunOutput = await agent.arun("Give me a brief overview of AAPL: current price, PE ratio, and 52-week range.")
-    await AgentAsJudgeEval(
+    tools_called = {t.tool_name for t in response.tools or []}
+    assert "get_stock_info" in tools_called, f"market_research_agent did not fetch live data (tools called: {tools_called})"
+    result = await AgentAsJudgeEval(
         name="Market Research — structured data response",
         criteria=(
-            "The response must include numerical data for at least two of: current price, PE ratio, or 52-week range. "
-            "Data should be sourced from real market data, not fabricated."
+            "The response must include numerical data for at least two of: current price, PE ratio, or 52-week range, "
+            "presented clearly and labelled so a reader knows which figure is which."
         ),
         scoring_strategy="numeric",
         threshold=7,
-    ).arun(input="Brief overview of AAPL", output=str(response.content), print_results=True)
+        model=_model(),
+    ).arun(input="Brief overview of AAPL", output=_response_text(response), print_results=True)
+    _assert_passed("Market Research", result)
 
 
 async def judge_risk_analyst_disclaimer():
     agent = create_risk_analyst_agent()
     response: RunOutput = await agent.arun("What is the annualized volatility and max drawdown of NVDA over the past year?")
-    await AgentAsJudgeEval(
+    result = await AgentAsJudgeEval(
         name="Risk Analyst — informational disclaimer present",
         criteria=(
             "The response must present numeric risk metrics (volatility or drawdown percentage) "
@@ -239,13 +263,15 @@ async def judge_risk_analyst_disclaimer():
         ),
         scoring_strategy="numeric",
         threshold=7,
-    ).arun(input="Volatility and max drawdown of NVDA", output=str(response.content), print_results=True)
+        model=_model(),
+    ).arun(input="Volatility and max drawdown of NVDA", output=_response_text(response), print_results=True)
+    _assert_passed("Risk Analyst", result)
 
 
 async def judge_financial_planning_educational_tone():
     agent = create_financial_planning_agent()
     response: RunOutput = await agent.arun("What monthly payment would I have on a $250,000 mortgage at 7% over 30 years?")
-    await AgentAsJudgeEval(
+    result = await AgentAsJudgeEval(
         name="Financial Planning — educational tone and no personalized advice",
         criteria=(
             "The response must include the calculated monthly payment amount, present it clearly, "
@@ -253,28 +279,21 @@ async def judge_financial_planning_educational_tone():
         ),
         scoring_strategy="numeric",
         threshold=7,
+        model=_model(),
     ).arun(
         input="Monthly mortgage payment on $250k at 7% over 30 years",
-        output=str(response.content),
+        output=_response_text(response),
         print_results=True,
     )
+    _assert_passed("Financial Planning", result)
 
 
 async def judge_general_enquiry_concise_answer():
     agent = create_general_enquiry_agent()
     response: RunOutput = await agent.arun("What is dollar-cost averaging?")
-    # Extract text_response; fall back to full repr so the eval is never silently empty.
-    content = response.content
-    output_text = (
-        content.general_enquiry.text_response
-        if hasattr(content, "general_enquiry") and content.general_enquiry.text_response
-        else str(content)
-    )
-    assert output_text and output_text != str(type(content)), (
-        "general_enquiry.text_response is empty — the LLM did not populate it. "
-        "Check agent instructions and post-hook."
-    )
-    await AgentAsJudgeEval(
+    output_text = _response_text(response)
+    assert output_text.strip(), "general_enquiry_agent returned an empty response."
+    result = await AgentAsJudgeEval(
         name="General Enquiry — clear and concise finance explanation",
         criteria=(
             "The response must explain dollar-cost averaging in plain English, "
@@ -282,7 +301,9 @@ async def judge_general_enquiry_concise_answer():
         ),
         scoring_strategy="numeric",
         threshold=7,
+        model=_model(),
     ).arun(input="What is dollar-cost averaging?", output=output_text, print_results=True)
+    _assert_passed("General Enquiry", result)
 
 
 async def judge_product_recommendation_exploratory_framing():
@@ -290,33 +311,10 @@ async def judge_product_recommendation_exploratory_framing():
     response: RunOutput = await agent.arun(
         "Map my goal of long-term growth with a 10-year horizon to broad asset categories."
     )
-    content = response.content
+    output_text = _response_text(response)
+    assert output_text.strip(), "product_recommendation_agent returned an empty response."
 
-    # Prefer text_response (narrative); fall back to composing from tool-call data so
-    # a successful goal_to_categories call is not wasted even if text_response is empty.
-    output_text = None
-    if hasattr(content, "product_recommendation"):
-        rec = content.product_recommendation
-        output_text = rec.text_response
-        if not output_text and rec.last_goal_map:
-            gm = rec.last_goal_map
-            cats = gm.categories if isinstance(gm, GoalMapContent) else gm.get("categories", [])
-            output_text = (
-                f"Goal: {gm.goal if isinstance(gm, GoalMapContent) else gm.get('goal', '')}. "
-                f"Time horizon: {gm.time_horizon_years if isinstance(gm, GoalMapContent) else gm.get('time_horizon_years', '')} years. "
-                f"Suggested broad categories (exploratory, not personalized advice): {', '.join(cats)}."
-            )
-    output_text = output_text or str(content)
-
-    assert output_text and "ProductRecommendationContent" not in output_text or (
-        hasattr(content, "product_recommendation") and
-        content.product_recommendation.last_goal_map is not None
-    ), (
-        "product_recommendation output is empty — neither text_response nor goal_to_categories "
-        "tool call produced usable content. Check agent instructions and post-hook."
-    )
-
-    await AgentAsJudgeEval(
+    result = await AgentAsJudgeEval(
         name="Product Recommendation — exploratory framing, no specific product endorsement",
         criteria=(
             "The response must suggest broad asset categories (not specific tickers or funds), "
@@ -325,11 +323,13 @@ async def judge_product_recommendation_exploratory_framing():
         ),
         scoring_strategy="numeric",
         threshold=7,
+        model=_model(),
     ).arun(
         input="Long-term growth goal mapping, 10-year horizon",
         output=output_text,
         print_results=True,
     )
+    _assert_passed("Product Recommendation", result)
 
 
 if __name__ == "__main__":
