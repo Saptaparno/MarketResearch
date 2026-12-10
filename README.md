@@ -6,7 +6,8 @@ The service exposes finance capabilities through an AgentOS/FastAPI runtime and 
 
 ## Service capabilities
 
-- **Agents** — Market research, portfolio health, risk, financial planning, product recommendations, general enquiry, trade (HITL), multimodal (PDF/audio/charts), and backtest.
+- **Agents** — Market research, portfolio health, risk, financial planning, product recommendations, general enquiry, trade (HITL), multimodal (PDF/audio/charts), and backtest. All return Markdown.
+- **Models** — Any OpenAI-compatible endpoint via `OpenAILike` (default: `openai/gpt-5.6-luna` on [OpenRouter](https://openrouter.ai)).
 - **Teams** — `coordinate`, `route`, and `broadcast` modes over a shared advisory member set.
 - **Workflows** — Morning briefing (parallel fetch → circuit breaker → per-ticker loop → risk → reporter → Discord), advisory pipeline, trade, multimodal, and background backtest polling.
 - **Knowledge** — PgVector store with PDF ingestion from `knowledge_base/`.
@@ -18,7 +19,8 @@ The service exposes finance capabilities through an AgentOS/FastAPI runtime and 
 
 - Python 3.12+
 - Docker Desktop (for Postgres + pgvector)
-- OpenAI API key
+- An API key for an OpenAI-compatible endpoint (e.g. OpenRouter)
+- An OpenAI API key, only if you use audio transcription (Whisper) in the multimodal agent
 
 ## Quick start
 
@@ -35,10 +37,11 @@ docker compose up -d
 
 ### 2. Configure environment
 
-Create a `.env` file in the project root:
+Copy `.env.example` to `.env` and fill it in:
 
 ```env
-OPENAI_API_KEY=sk-...
+OPENAI_API_KEY=sk-or-...
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
 
 DATABASE_URL=postgresql://market:market@localhost:5433/marketresearch
 KNOWLEDGEBASE_DATABASE_URL=postgresql://kb:kb@localhost:5434/knowledgebase
@@ -51,6 +54,10 @@ KNOWLEDGE_BASE_DIR=./knowledge_base
 DISCORD_BOT_TOKEN=
 DISCORD_CHANNEL_ID=
 ```
+
+`OPENAI_API_KEY` and `OPENAI_BASE_URL` are passed to every `OpenAILike` model. To use OpenAI directly, set `OPENAI_BASE_URL=https://api.openai.com/v1` and change the model `id` in the agent files (e.g. `gpt-4o-mini`).
+
+> **Note:** the OpenAI SDK also reads `OPENAI_BASE_URL`, so the knowledge-base embedder and the Whisper call in `multimodal_agent` are routed to the same endpoint. Make sure your provider supports embeddings, or configure a separate embedder.
 
 `DATABASE_URL` uses the async driver internally (`postgresql+asyncpg://…`). `KNOWLEDGEBASE_DATABASE_URL` is normalized for sync PgVector (`postgresql+psycopg://…`).
 
@@ -68,11 +75,50 @@ pip install -r requirements.txt
 python AgentOS.py
 ```
 
+If startup fails with `connection to server at "127.0.0.1", port 5434 failed: Connection refused`, the databases are not running — run `docker compose up -d` first. The knowledge base connects at import time.
+
 The API listens on **http://0.0.0.0:8000**. AgentOS registers all agents, teams, workflows, the knowledge base, OpenTelemetry tracing, and an in-process **scheduler** (polls every 15s).
 
 Connect the [Agno Control Plane](https://os.agno.com) to inspect traces, sessions, schedules, and HITL approvals.
 
-### 5. Smoke test (local script)
+### 5. Prompt an agent, team, or workflow
+
+**Web UI** — open [os.agno.com](https://os.agno.com), connect to `http://localhost:8000`, pick an agent and chat.
+
+**HTTP** — requests are form-encoded. Full API docs at [localhost:8000/docs](http://localhost:8000/docs).
+
+```bash
+# Agent
+curl -X POST localhost:8000/agents/market-research-agent/runs \
+  -F "message=Give me a quick outlook on NVDA" -F "stream=false" -F "user_id=me"
+
+# Team
+curl -X POST localhost:8000/teams/coordinate-team/runs \
+  -F "message=Review risk on NVDA and suggest broad categories" -F "stream=false"
+
+# Workflow
+curl -X POST localhost:8000/workflows/morning_briefing/runs \
+  -F "message=Morning briefing" -F "stream=false"
+```
+
+Pass `-F "session_id=<id>"` to continue a conversation.
+
+| Type | IDs |
+| ---- | --- |
+| Agents | `market-research-agent`, `portfolio-health-agent`, `risk-analyst-agent`, `financial-planning-agent`, `product-recommendation-agent`, `general-enquiry-agent`, `trade-agent`, `multimodal-agent`, `backtest-agent` |
+| Teams | `coordinate-team`, `route-team`, `broadcast-team` |
+| Workflows | `morning_briefing`, `advisory_workflow`, `trade_workflow`, `multimodal`, `backtest_workflow` |
+
+**Python** — agents use an async DB, so call `arun`:
+
+```python
+import asyncio
+from agents.market_research_agent import market_research_agent
+
+print(asyncio.run(market_research_agent.arun("Quick outlook on NVDA")).content)
+```
+
+### 6. Smoke test (local script)
 
 Seed PDFs into the knowledge base and run the morning briefing workflow once:
 
@@ -83,16 +129,16 @@ python main.py
 ## Project layout
 
 ```
-agents/           # Specialist agents (tools, output schemas, hooks)
+agents/           # Specialist agents (tools, hooks)
 core/
   workflow.py     # Teams, workflows, step executors
   scheduler.py    # Register cron schedule for morning briefing
   background_jobs.py  # Schedule verification, backtest cancellation helpers
 guardrails/       # Custom guardrails (e.g. ticker permissions)
-models/           # Pydantic output schemas
+models/           # Pydantic schemas (tool return types; agent output_schema currently disabled)
 knowledge_base/   # PDFs for ingestion
 tests/
-  evals/          # Phase 10 eval suites
+  evals/          # Accuracy, reliability, performance, agent-as-judge suites
   test_hitl_guardrails.py
 docs/             # learnings.md, eval_report.md
 AgentOS.py        # AgentOS entrypoint (FastAPI app)
@@ -116,6 +162,14 @@ sample_inputs.txt # Example prompts per workflow
 | `trade_agent` | Paper trade proposals with HITL and guardrails |
 | `multimodal_agent` | PDF ingest, audio transcription, charts, screenshots |
 | `backtest_agent` | Long-running strategy backtest (background runs) |
+
+### Agent configuration
+
+- **Model** — every agent uses `OpenAILike(id="openai/gpt-5.6-luna", ...)` with key/URL from `.env`.
+- **`reasoning=False`** — Agno treats `OpenAILike` as a non-native reasoning model and falls back to a manual chain-of-thought pass, after which the model tends to answer *without calling tools*. Reasoning is disabled so agents always fetch live data.
+- **`markdown=True`** — all agents and teams reply in Markdown.
+- **Output** — `output_schema` and the `merge_*_output_from_session_state` post-hooks are commented out, so responses are the model's Markdown text. Raw tool results are still written to `session_state` (e.g. `last_vol`, `last_return`), and workflows read numbers from there rather than parsing text. `trade_agent` keeps `audit_log_hook`.
+- **Periods** — `normalize_period()` in `market_research_agent.py` converts model phrasing like `"1 year"` / `"6 months"` to yfinance codes (`1y`, `6mo`) for all period-based tools.
 
 ## Teams
 
@@ -166,7 +220,9 @@ Run all four suites (accuracy, reliability, performance, agent-as-judge):
 python tests/evals/run_all.py
 ```
 
-Results and methodology are documented in [docs/eval_report.md](docs/eval_report.md). Phase notes live in [docs/learnings.md](docs/learnings.md).
+Evals make live model calls (the agent-as-judge suite takes ~3 minutes). The judge uses the same `OpenAILike` model — without an explicit model Agno defaults to `gpt-5-mini`, which isn't available on OpenRouter. Each judge eval asserts `avg_score >= 7`; the market research eval also asserts that `get_stock_info` was actually called.
+
+Results and methodology are documented in [docs/eval_report.md](docs/eval_report.md). Design notes live in [docs/learnings.md](docs/learnings.md).
 
 ## Security
 
@@ -177,6 +233,13 @@ Run guardrail / HITL tests (requires `pytest` from `requirements.txt`):
 ```bash
 pytest tests/test_hitl_guardrails.py -v
 ```
+
+## Known limitations
+
+- **Market data** comes from `yfinance`, an unofficial Yahoo Finance scraper; it can rate-limit or return empty data.
+- **Portfolio** tickers default to `NVDA`, `AAPL`, `BND` in the morning briefing — override via `session_state` (see `sample_inputs.txt`); there is no broker integration.
+- **Figures in replies** are written by the model and not checked against tool results. The exact values are in `session_state`.
+- **Tracing** (`tracing=True`) can log asyncpg "attached to a different loop" errors; they don't affect runs. Set `tracing=False` in `AgentOS.py` to silence them.
 
 ## Disclaimer
 
