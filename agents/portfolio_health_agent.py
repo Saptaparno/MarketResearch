@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.tools import tool
 from agno.run import RunContext
 from dotenv import load_dotenv
@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-from agents.market_research_agent import db, frame_to_records_dict, knowledge_base, maybe_embed_runtime_kb_payload
+from agents.market_research_agent import db, frame_to_records_dict, knowledge_base, maybe_embed_runtime_kb_payload, normalize_period
 from models.schema import PortfolioHealthAgentOutput, PortfolioHealthContent
 
 load_dotenv()
@@ -68,6 +68,7 @@ async def snapshot_quote(run_context: RunContext, ticker: str):
 @tool
 async def period_total_return(run_context: RunContext, ticker: str, period: str = "1y"):
     t = _symbol(ticker)
+    period = normalize_period(period)
     data = await asyncio.to_thread(yf.download, t, period=period, interval="1d", progress=False)
     if data is None or data.empty:
         err = {"error": "no data", "ticker": t}
@@ -100,6 +101,7 @@ async def period_total_return(run_context: RunContext, ticker: str, period: str 
 @tool
 async def compare_two_returns(run_context: RunContext, ticker_a: str, ticker_b: str, period: str = "1y"):
     sym_a, sym_b = _symbol(ticker_a), _symbol(ticker_b)
+    period = normalize_period(period)
 
     def total_ret_pct(data: pd.DataFrame) -> float | None:
         if data is None or data.empty:
@@ -166,14 +168,15 @@ def create_portfolio_health_agent(team=None, run_context=None):
         name="portfolio_health_agent",
         description="Quick quote snapshots and simple total-return checks for holdings.",
         instructions="Retrieve live quote snapshots and compute total returns or comparisons for the requested tickers, then summarize the results without offering buy/sell recommendations.",
-        reasoning=True,
+        reasoning=False,
+        markdown=True,
         tools=portfolio_health_tools_factory,
         add_history_to_context=False,
         add_session_state_to_context=True,
         session_state={"last_quote": None, "last_return": None, "compare_returns": None},
-        output_schema=PortfolioHealthAgentOutput,
-        post_hooks=[merge_portfolio_health_output_from_session_state],
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        # output_schema=PortfolioHealthAgentOutput,
+        # post_hooks=[merge_portfolio_health_output_from_session_state],
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
 
 

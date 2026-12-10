@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.run import RunContext
 from agno.run.cancel import is_cancelled
 from agno.tools import tool
@@ -130,6 +130,7 @@ def create_backtest_agent(team=None, run_context=None) -> Agent:
     return Agent(
         db=db,
         name="backtest_agent",
+        markdown=True,
         description="Runs long-running strategy backtests with per-ticker return, volatility, Sharpe, and drawdown metrics. Supports background execution and mid-run cancellation.",
         instructions=(
             "When asked to backtest a strategy, call the backtest tool with the comma-separated "
@@ -140,7 +141,7 @@ def create_backtest_agent(team=None, run_context=None) -> Agent:
         tools=[backtest],
         add_history_to_context=False,
         add_session_state_to_context=False,
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY"), max_output_tokens=4096),
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL"), max_tokens=4096),
     )
 
 

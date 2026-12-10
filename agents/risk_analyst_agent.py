@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.tools import tool
 from agno.run import RunContext
 from dotenv import load_dotenv
@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-from agents.market_research_agent import db, frame_to_records_dict, knowledge_base, maybe_embed_runtime_kb_payload
+from agents.market_research_agent import db, frame_to_records_dict, knowledge_base, maybe_embed_runtime_kb_payload, normalize_period
 from models.schema import RiskAnalystAgentOutput, RiskAnalystContent
 
 load_dotenv()
@@ -41,6 +41,7 @@ def _daily_returns(close: pd.Series) -> pd.Series:
 @tool
 async def daily_return_volatility(run_context: RunContext, ticker: str, period: str = "1y"):
     t = _symbol(ticker)
+    period = normalize_period(period)
     data = await asyncio.to_thread(yf.download, t, period=period, interval="1d", progress=False)
     if data is None or data.empty:
         err = {"error": "no data", "ticker": t}
@@ -75,6 +76,7 @@ async def daily_return_volatility(run_context: RunContext, ticker: str, period: 
 @tool
 async def max_drawdown_pct(run_context: RunContext, ticker: str, period: str = "1y"):
     t = _symbol(ticker)
+    period = normalize_period(period)
     data = await asyncio.to_thread(yf.download, t, period=period, interval="1d", progress=False)
     if data is None or data.empty:
         err = {"error": "no data", "ticker": t}
@@ -107,6 +109,7 @@ async def max_drawdown_pct(run_context: RunContext, ticker: str, period: str = "
 @tool
 async def spy_return_correlation(run_context: RunContext, ticker: str, period: str = "1y"):
     t = _symbol(ticker)
+    period = normalize_period(period)
     d1 = await asyncio.to_thread(yf.download, t, period=period, interval="1d", progress=False)
     d2 = await asyncio.to_thread(yf.download, "SPY", period=period, interval="1d", progress=False)
     if d1 is None or d1.empty or d2 is None or d2.empty:
@@ -177,14 +180,15 @@ def create_risk_analyst_agent(team=None, run_context=None):
         name="risk_analyst_agent",
         description="Rough volatility, drawdown, and SPY correlation (not investment advice).",
         instructions="Compute annualized volatility, max drawdown, and SPY correlation for the requested ticker using the available tools, and present the metrics with a disclaimer that they are for informational purposes only.",
-        reasoning=True,
+        reasoning=False,
+        markdown=True,
         tools=risk_analyst_tools_factory,
         add_history_to_context=False,
         add_session_state_to_context=True,
         session_state={"last_vol": None, "last_dd": None, "last_corr": None},
-        output_schema=RiskAnalystAgentOutput,
-        post_hooks=[merge_risk_analyst_output_from_session_state],
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        # output_schema=RiskAnalystAgentOutput,
+        # post_hooks=[merge_risk_analyst_output_from_session_state],
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
 
 

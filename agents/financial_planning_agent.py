@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.tools import tool
 from agno.run import RunContext
 from dotenv import load_dotenv
@@ -93,16 +93,18 @@ def create_financial_planning_agent(team=None, run_context=None, structured_outp
         name="financial_planning_agent",
         description="Simple FV and payment calculators (educational; not personalized advice).",
         instructions="Use the provided tools to calculate future values and loan payments, then present results clearly with a brief educational note; never give personalized financial advice.",
-        reasoning=True,
+        reasoning=False,
+        markdown=True,
         tools=financial_planning_tools_factory,
         add_history_to_context=True,
         add_session_state_to_context=True,
         session_state={"last_fv_lump": None, "last_fv_monthly": None, "last_payment": None},
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
     if structured_output:
-        kwargs["output_schema"] = FinancialPlanningAgentOutput
-        kwargs["post_hooks"] = [merge_financial_planning_output_from_session_state]
+        # kwargs["output_schema"] = FinancialPlanningAgentOutput
+        # kwargs["post_hooks"] = [merge_financial_planning_output_from_session_state]
+        pass
     return Agent(**kwargs)
 
 

@@ -10,7 +10,7 @@ from agents.portfolio_health_agent import portfolio_health_agent
 from core.workflow import morning_briefing_workflow, advisory_workflow, trade_workflow, multimodal_workflow, backtest_workflow, route_team, broadcast_team, coordinate_team
 from agno.os import AgentOS
 from dotenv import load_dotenv
-
+import os
 import uvicorn
 
 load_dotenv()

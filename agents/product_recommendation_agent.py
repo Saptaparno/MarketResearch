@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.run import RunContext
 from agno.tools import tool
 from dotenv import load_dotenv
@@ -157,14 +157,15 @@ def create_product_recommendation_agent(team=None, run_context=None):
             "Exploratory product discussion only: rank lists, map goals to broad categories, "
             "and illustrate fee drag. Not personalized advice or an offer of any product."
         ),
-        reasoning=True,
+        reasoning=False,
+        markdown=True,
         tools=product_recommendation_tools_factory,
         add_history_to_context=True,
         add_session_state_to_context=True,
         session_state={"last_ranked": [], "last_goal_map": None, "last_fee_compare": None},
-        output_schema=ProductRecommendationAgentOutput,
-        post_hooks=[merge_product_recommendation_output_from_session_state],
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        # output_schema=ProductRecommendationAgentOutput,
+        # post_hooks=[merge_product_recommendation_output_from_session_state],
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
 
 

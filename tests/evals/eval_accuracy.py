@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -6,14 +7,14 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from agno.eval.accuracy import AccuracyEval, AccuracyResult
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from dotenv import load_dotenv
 
 from agents.general_enquiry_agent import create_general_enquiry_agent
 
 load_dotenv()
 
-EVALUATOR_MODEL = OpenAIResponses(id="gpt-4o-mini")
+EVALUATOR_MODEL = OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL"))
 
 # 20 gold-standard pairs: historical events and facts with public, verifiable outcomes
 _GOLD_PAIRS = [
