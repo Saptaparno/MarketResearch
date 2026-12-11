@@ -8,7 +8,7 @@ import re
 import pandas as pd
 import yfinance as yf
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.tools import tool
 from agno.db.postgres import AsyncPostgresDb
 from agno.knowledge.knowledge import Knowledge
@@ -99,6 +99,23 @@ def _yahoo_symbol(raw: str) -> str:
     return (m.group(1) if m else s.split()[0]).upper()
 
 
+_PERIOD_UNITS = {"d": "d", "day": "d", "days": "d", "w": "wk", "wk": "wk", "week": "wk", "weeks": "wk",
+                 "m": "mo", "mo": "mo", "month": "mo", "months": "mo", "y": "y", "yr": "y", "year": "y", "years": "y"}
+
+
+def normalize_period(raw: str | None, default: str = "1y") -> str:
+    s = (raw or "").strip().lower()
+    if s in {"ytd", "max"}:
+        return s
+    m = re.fullmatch(r"(\d+)\s*-?\s*([a-z]+)", s)
+    if not m or m.group(2) not in _PERIOD_UNITS:
+        return default
+    n, unit = int(m.group(1)), _PERIOD_UNITS[m.group(2)]
+    if unit == "wk":
+        n, unit = n * 7, "d"
+    return f"{n}{unit}"
+
+
 def frame_to_records_dict(df):
     tbl = df.reset_index()
     if isinstance(tbl.columns, pd.MultiIndex):
@@ -116,6 +133,7 @@ async def get_historical_data(
     run_context: RunContext, ticker: str, period: str = "1y", interval: str = "1d"
 ):
     ticker = _yahoo_symbol(ticker)
+    period = normalize_period(period)
     data = await asyncio.to_thread(yf.download, ticker, period=period, interval=interval)
     payload = frame_to_records_dict(data)
     run_context.session_state["historical_data"] = payload
@@ -194,7 +212,12 @@ def create_market_research_agent(team=None, run_context=None):
         add_knowledge_to_context=True,
         name="market_research_agent",
         description="A market research agent that can help with market research",
-        reasoning=True,
+        instructions=[
+            "For every request about a ticker or company, ALWAYS call get_historical_data, get_stock_info and get_analyst_recommendations for that ticker before answering.",
+            "Never answer from knowledge base references alone; they may be stale. Use them only as supplementary context.",
+        ],
+        reasoning=False,
+        markdown=True,
         tools=market_research_tools_factory,
         add_history_to_context=True,
         add_session_state_to_context=True,
@@ -204,9 +227,9 @@ def create_market_research_agent(team=None, run_context=None):
             "analyst_recommendations": None,
         },
 
-        output_schema=MarketResearchAgentOutput,
-        post_hooks=[merge_market_output_from_session_state],
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        # output_schema=MarketResearchAgentOutput,
+        # post_hooks=[merge_market_output_from_session_state],
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
 
 

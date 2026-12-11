@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from agno.eval.performance import PerformanceEval
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.run.agent import RunOutput
 from dotenv import load_dotenv
 
@@ -69,12 +69,13 @@ def _create_reporter_agent():
     return Agent(
         name="reporter",
         description="Morning briefing reporter.",
+        markdown=True,
         instructions=[
             "You are Valura's morning briefing reporter.",
             "Write concise Markdown briefings. Cite data, balance perspectives, "
             "end with Key Actions.",
         ],
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
 
 

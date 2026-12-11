@@ -35,7 +35,7 @@ from agno.approval.decorator import approval
 from agno.guardrails.pii import PIIDetectionGuardrail
 from agno.guardrails.prompt_injection import PromptInjectionGuardrail
 from agno.hooks.decorator import hook
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.run import RunContext
 from agno.tools import tool
 from dotenv import load_dotenv
@@ -265,15 +265,17 @@ def create_trade_agent(permitted_tickers: list[str] | None = None) -> Agent:
             "propose_large_trade when the notional value exceeds $10,000. Never execute "
             "a trade without explicit confirmation. Do not give investment advice."
         ),
-        reasoning=True,
+        reasoning=False,
+        markdown=True,
         tools=trade_tools_factory,
         pre_hooks=guardrails,
-        post_hooks=[merge_trade_output, audit_log_hook],
+        # post_hooks=[merge_trade_output, audit_log_hook],
+        post_hooks=[audit_log_hook],
         add_history_to_context=False,
         add_session_state_to_context=True,
         session_state={"last_propose": None, "last_large_propose": None},
-        output_schema=TradeAgentOutput,
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        # output_schema=TradeAgentOutput,
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
 
 

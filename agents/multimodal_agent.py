@@ -12,7 +12,7 @@ import yfinance as yf
 
 from agno.agent import Agent
 from agno.media import Image
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.run import RunContext
 from agno.tools import tool
 from dotenv import load_dotenv
@@ -150,8 +150,8 @@ async def describe_dashboard_screenshot(
     image_bytes = path.read_bytes()
 
     vision_agent = Agent(
-        model=OpenAIResponses(id="gpt-4o", api_key=os.getenv("OPENAI_API_KEY")),
-        markdown=False,
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
+        markdown=True,
     )
     prompt = f"Describe this dashboard screenshot in detail. Label: {label}" if label else "Describe this dashboard screenshot in detail."
     resp = await vision_agent.arun(prompt, images=[Image(content=image_bytes)])
@@ -195,14 +195,14 @@ def create_multimodal_agent(team=None, run_context=None):
         name="multimodal_agent",
         description="Ingests PDFs, transcribes audio, generates price charts, and describes screenshots.",
         instructions="Process the provided file or media using the appropriate tool (ingest PDF, transcribe audio, chart price, or describe screenshot) and return a structured summary of the output.",
-        model=OpenAIResponses(id="gpt-4o", api_key=os.getenv("OPENAI_API_KEY")),
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
         tools=multimodal_tools_factory,
         add_session_state_to_context=True,
         session_state=MultimodalSessionInput().model_dump(),
         search_knowledge=True,
         add_history_to_context=False,
-        output_schema=MultimodalAgentOutput,
-        post_hooks=[merge_multimodal_output_from_session_state],
+        # output_schema=MultimodalAgentOutput,
+        # post_hooks=[merge_multimodal_output_from_session_state],
         markdown=True,
     )
 

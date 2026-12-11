@@ -3,7 +3,7 @@ import os
 import re
 
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.team import Team, TeamMode
 from agno.tools.discord import DiscordTools
 from agno.workflow import Condition, Loop, Parallel, Router, Step, StepInput, StepOutput, Workflow
@@ -20,7 +20,7 @@ from agents.trade_agent import trade_agent
 
 
 def team_leader_model():
-    return OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY"))
+    return OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL"))
 
 
 ADVISORY_MEMBERS = [
@@ -126,11 +126,13 @@ async def fetch_portfolio(_, session_state):
     for ticker in portfolio:
         resp = await portfolio_health_agent.arun(f"Get the 1-year total return percentage for {ticker}.")
         ret_val = 0.0
-        c = resp.content if resp else None
-        if c is not None and hasattr(c, "portfolio_health"):
-            lr = c.portfolio_health.last_return
-            if isinstance(lr, dict):
-                ret_val = float(lr.get("total_return_pct") or 0.0)
+        lr = ((resp.session_state if resp else None) or {}).get("last_return")
+        if isinstance(lr, dict) and lr.get("total_return_pct") is not None:
+            ret_val = float(lr["total_return_pct"])
+        elif not (isinstance(lr, dict) and lr.get("error")):
+            m = re.search(r"return[^\d-]{0,40}(-?[\d.]+)\s*%", to_str(resp), re.IGNORECASE)
+            if m:
+                ret_val = float(m.group(1))
         all_returns[ticker] = ret_val
 
     flagged = [t for t, v in all_returns.items() if v < -5.0]
@@ -153,13 +155,11 @@ async def fetch_macro(_, session_state):
     content_str = to_str(resp)
 
     vol = None
-    c = resp.content if resp else None
-    if c is not None and hasattr(c, "risk_analyst"):
-        lv = c.risk_analyst.last_vol
-        if isinstance(lv, dict):
-            vol = lv.get("annualized_vol_pct")
+    lv = ((resp.session_state if resp else None) or {}).get("last_vol")
+    if isinstance(lv, dict) and lv.get("annualized_vol_pct") is not None:
+        vol = float(lv["annualized_vol_pct"])
     if vol is None:
-        m = re.search(r"annualized_vol_pct['\"]?\s*[:=]\s*([\d.]+)", content_str)
+        m = re.search(r"volatility[^\d]{0,40}([\d.]+)\s*%", content_str, re.IGNORECASE)
         if m:
             vol = float(m.group(1))
 
@@ -231,7 +231,8 @@ async def discord_notify(step_input: StepInput) -> StepOutput:
         return StepOutput(step_name="discord_notify", content="Discord env vars not set, skipping.", success=True)
     agent = Agent(
         tools=[DiscordTools(bot_token=bot_token, enable_send_message=True)],
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        markdown=True,
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
     await agent.arun(f"Send this message to Discord channel {channel_id}:\n\n{content}")
     return StepOutput(step_name="discord_notify", content="Sent to Discord.", success=True)

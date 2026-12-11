@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agno.agent import Agent
-from agno.models.openai import OpenAIResponses
+from agno.models.openai.like import OpenAILike
 from agno.tools import tool
 from agno.run import RunContext
 from dotenv import load_dotenv
@@ -82,16 +82,18 @@ def create_general_enquiry_agent(team=None, run_context=None, structured_output=
             "complete answer — this is especially important when no tool is called and the answer "
             "comes from your training knowledge."
         ),
-        reasoning=True,
+        reasoning=False,
+        markdown=True,
         tools=general_enquiry_tools_factory,
         add_history_to_context=True,
         add_session_state_to_context=True,
         session_state={"last_utc": None, "capabilities": None, "normalized_question": None},
-        model=OpenAIResponses(id="gpt-4o-mini", api_key=os.getenv("OPENAI_API_KEY")),
+        model=OpenAILike(id="openai/gpt-5.6-luna", api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("OPENAI_BASE_URL")),
     )
     if structured_output:
-        kwargs["output_schema"] = GeneralEnquiryAgentOutput
-        kwargs["post_hooks"] = [merge_general_enquiry_output_from_session_state]
+        # kwargs["output_schema"] = GeneralEnquiryAgentOutput
+        # kwargs["post_hooks"] = [merge_general_enquiry_output_from_session_state]
+        pass
     return Agent(**kwargs)
 
 
